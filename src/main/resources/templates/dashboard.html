@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Smart Irrigation Dashboard</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #eef5ee;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            color: #176b3a;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            max-width: 800px;
+            margin: auto;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 3px 8px #cccccc;
+        }
+
+        .value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #176b3a;
+        }
+
+        #alert {
+            text-align: center;
+            margin: 20px auto;
+            padding: 15px;
+            max-width: 760px;
+            background: #e2f4e5;
+            color: #176b3a;
+            font-weight: bold;
+            border-radius: 10px;
+        }
+
+        .pump {
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .status {
+            text-align: center;
+            color: #666;
+            margin: 12px;
+        }
+
+        @media (max-width: 600px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>🌱 Smart Irrigation Dashboard</h1>
+
+<div class="status" id="connection">Connecting to ESP32 data...</div>
+
+<div class="dashboard">
+
+    <div class="card">
+        <h3>Soil Moisture</h3>
+        <div class="value" id="moisture">-- %</div>
+        <small>Raw sensor: <span id="soilRaw">--</span></small>
+    </div>
+
+    <div class="card">
+        <h3>Temperature</h3>
+        <div class="value" id="temperature">-- °C</div>
+    </div>
+
+    <div class="card">
+        <h3>Humidity</h3>
+        <div class="value" id="humidity">-- %</div>
+    </div>
+
+    <div class="card">
+        <h3>Pump Status</h3>
+        <div class="pump" id="pump">--</div>
+    </div>
+
+</div>
+
+<div id="alert">Waiting for sensor data...</div>
+
+<script>
+    async function updateDashboard() {
+        try {
+            const response = await fetch("/api/sensors/latest");
+
+            if (!response.ok) {
+                throw new Error("API not available");
+            }
+
+            const data = await response.json();
+
+            // Live temperature
+            document.getElementById("temperature").innerText =
+                data.temperature != null
+                    ? data.temperature + " °C"
+                    : "-- °C";
+
+            // Live humidity
+            document.getElementById("humidity").innerText =
+                data.humidity != null
+                    ? data.humidity + " %"
+                    : "-- %";
+
+            // Live soil raw value from Arduino Serial
+            document.getElementById("moisture").innerText =
+                data.soilMoisture != null && data.soilMoisture >= 0
+                    ? data.soilMoisture + " %"
+                    : "-- %";
+            document.getElementById("soilRaw").innerText =
+                data.soilRaw != null ? data.soilRaw : "--";
+
+            // Live pump status from API
+            const pumpStatus = data.pumpStatus;
+            const pump = document.getElementById("pump");
+            const alertBox = document.getElementById("alert");
+
+            if (pumpStatus === true || pumpStatus === "ON") {
+                pump.innerText = "ON";
+                alertBox.innerText =
+                    "Pump is ON - Irrigation Running";
+            } else if (pumpStatus === false || pumpStatus === "OFF") {
+                pump.innerText = "OFF";
+                alertBox.innerText = "Pump is OFF";
+            } else {
+                pump.innerText = "--";
+                alertBox.innerText = "Pump status unavailable";
+            }
+
+            document.getElementById("connection").innerText =
+                "Live data connected";
+
+        } catch (error) {
+            document.getElementById("connection").innerText =
+                "Waiting for Java API connection";
+
+            document.getElementById("temperature").innerText = "-- °C";
+            document.getElementById("humidity").innerText = "-- %";
+            document.getElementById("moisture").innerText = "-- %";
+            document.getElementById("soilRaw").innerText = "--";
+            document.getElementById("pump").innerText = "--";
+            document.getElementById("alert").innerText =
+                "Sensor data not connected yet";
+        }
+    }
+
+    updateDashboard();
+    setInterval(updateDashboard, 2000);
+</script>
+
+</body>
+</html>
