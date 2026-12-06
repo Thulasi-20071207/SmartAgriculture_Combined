@@ -150,10 +150,13 @@
                 alertBox.innerText = "Pump status unavailable";
             }
 
-            document.getElementById("connection").innerText =
-                "Live data connected";
-
-        } catch (error) {
+           if (data.soilRaw != null && data.soilRaw >= 0) {
+    document.getElementById("connection").innerText =
+        "Live Sensor Data Connected";
+    } else {
+    document.getElementById("connection").innerText =
+        "Waiting for ESP32 Sensor Data";
+     } catch (error) {
             document.getElementById("connection").innerText =
                 "Waiting for Java API connection";
 
