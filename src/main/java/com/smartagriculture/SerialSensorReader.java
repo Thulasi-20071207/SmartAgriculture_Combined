@@ -1,4 +1,3 @@
-
 package com.smartagriculture;
 
 import com.fazecast.jSerialComm.*;
@@ -8,6 +7,7 @@ import org.springframework.stereotype.Component;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 
+import java.io.File;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -45,53 +45,120 @@ public class SerialSensorReader {
     @PostConstruct
     public void startSerial() {
 
-        port = SerialPort.getCommPort(PORT_NAME);
-        port.setBaudRate(115200);
+        try {
 
-        port.setComPortTimeouts(
-                SerialPort.TIMEOUT_NONBLOCKING, 0, 0);
+            // Detect Docker environment
+            boolean runningInDocker =
+                    new File("/.dockerenv").exists();
 
-        if (!port.openPort()) {
+            // Serial is disabled by default in Docker
+            String defaultSetting =
+                    runningInDocker ? "false" : "true";
 
-            latestData.put("connection",
-                    "Cannot open COM port. Close Serial Monitor.");
+            boolean serialEnabled = Boolean.parseBoolean(
+                    System.getenv().getOrDefault(
+                            "SMART_AGRI_SERIAL_ENABLED",
+                            defaultSetting
+                    )
+            );
 
-            return;
-        }
+            if (!serialEnabled) {
 
-        latestData.put("connection", "USB Serial connected");
+                latestData.put(
+                        "connection",
+                        "Serial disabled - Docker mode"
+                );
 
-        port.addDataListener(new SerialPortDataListener() {
+                System.out.println(
+                        "Serial sensor disabled. Application running."
+                );
 
-            @Override
-            public int getListeningEvents() {
-                return SerialPort.LISTENING_EVENT_DATA_RECEIVED;
+                return;
             }
 
-            @Override
-            public void serialEvent(SerialPortEvent event) {
+            // Connect to ESP32 serial port
+            port = SerialPort.getCommPort(PORT_NAME);
 
-                synchronized (buffer) {
+            port.setBaudRate(115200);
 
-                    for (byte b : event.getReceivedData()) {
+            port.setComPortTimeouts(
+                    SerialPort.TIMEOUT_NONBLOCKING,
+                    0,
+                    0
+            );
 
-                        char c = (char) (b & 255);
+            if (!port.openPort()) {
 
-                        if (c == '\n') {
+                latestData.put(
+                        "connection",
+                        "ESP32 serial port unavailable"
+                );
 
-                            String line = buffer.toString().trim();
-                            buffer.setLength(0);
+                System.out.println(
+                        "Cannot open serial port: " + PORT_NAME
+                );
 
-                            parseLine(line);
+                return;
+            }
 
-                        } else if (c != '\r') {
+            latestData.put(
+                    "connection",
+                    "USB Serial connected"
+            );
 
-                            buffer.append(c);
+            System.out.println(
+                    "ESP32 connected through " + PORT_NAME
+            );
+
+            port.addDataListener(
+                    new SerialPortDataListener() {
+
+                @Override
+                public int getListeningEvents() {
+
+                    return SerialPort.LISTENING_EVENT_DATA_RECEIVED;
+                }
+
+                @Override
+                public void serialEvent(SerialPortEvent event) {
+
+                    synchronized (buffer) {
+
+                        for (byte b : event.getReceivedData()) {
+
+                            char c = (char) (b & 255);
+
+                            if (c == '\n') {
+
+                                String line =
+                                        buffer.toString().trim();
+
+                                buffer.setLength(0);
+
+                                parseLine(line);
+
+                            } else if (c != '\r') {
+
+                                buffer.append(c);
+                            }
                         }
                     }
                 }
-            }
-        });
+            });
+
+        } catch (Exception e) {
+
+            latestData.put(
+                    "connection",
+                    "Serial unavailable: " + e.getMessage()
+            );
+
+            System.out.println(
+                    "Serial initialization failed. Application continues."
+            );
+
+            e.printStackTrace();
+        }
     }
 
     private void parseLine(String line) {
@@ -105,46 +172,60 @@ public class SerialSensorReader {
         try {
 
             double temperature =
-                    values[0].equals("NaN")
-                    ? ((Number) latestData.get("temperature")).doubleValue()
-                    : Double.parseDouble(values[0]);
+                    values[0].trim().equals("NaN")
+                    ? ((Number) latestData.get(
+                            "temperature")).doubleValue()
+                    : Double.parseDouble(values[0].trim());
 
             double humidity =
-                    values[1].equals("NaN")
-                    ? ((Number) latestData.get("humidity")).doubleValue()
-                    : Double.parseDouble(values[1]);
+                    values[1].trim().equals("NaN")
+                    ? ((Number) latestData.get(
+                            "humidity")).doubleValue()
+                    : Double.parseDouble(values[1].trim());
 
-            int raw = Integer.parseInt(values[2].trim());
+            int raw =
+                    Integer.parseInt(values[2].trim());
 
-            int moisture = Integer.parseInt(values[3].trim());
+            int moisture =
+                    Integer.parseInt(values[3].trim());
 
-            String pump = values[4].trim();
+            String pump = (raw >= 2800) ? "ON" : "OFF";
 
             // Update live dashboard data
-
             latestData.put("temperature", temperature);
             latestData.put("humidity", humidity);
             latestData.put("soilRaw", raw);
             latestData.put("soilMoisture", moisture);
             latestData.put("pumpStatus", pump);
 
+            // Generate sensor prediction
             String prediction;
 
             if (moisture < 0) {
+
                 prediction = "Sensor Error";
+
             } else if (moisture < 35) {
+
                 prediction = "Water Needed";
+
             } else if (moisture > 75) {
+
                 prediction = "Too Wet";
+
             } else {
+
                 prediction = "Normal";
             }
 
             latestData.put("aiPrediction", prediction);
-            latestData.put("connection", "USB Serial connected");
+
+            latestData.put(
+                    "connection",
+                    "USB Serial connected"
+            );
 
             // Save sensor reading into MySQL
-
             SensorReading reading = new SensorReading(
                     0,
                     moisture,
@@ -157,7 +238,10 @@ public class SerialSensorReader {
 
         } catch (Exception e) {
 
-            System.out.println("Invalid serial data: " + line);
+            System.out.println(
+                    "Invalid serial data: " + line
+            );
+
             e.printStackTrace();
         }
     }
@@ -165,8 +249,24 @@ public class SerialSensorReader {
     @PreDestroy
     public void stopSerial() {
 
-        if (port != null && port.isOpen()) {
-            port.closePort();
+        try {
+
+            if (port != null && port.isOpen()) {
+
+                port.removeDataListener();
+                port.closePort();
+
+                System.out.println(
+                        "ESP32 serial connection closed."
+                );
+            }
+
+        } catch (Exception e) {
+
+            System.out.println(
+                    "Error while closing serial port: "
+                    + e.getMessage()
+            );
         }
     }
 }
