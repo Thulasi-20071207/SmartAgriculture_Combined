@@ -156,6 +156,7 @@
     } else {
     document.getElementById("connection").innerText =
         "Waiting for ESP32 Sensor Data";
+		}
      } catch (error) {
             document.getElementById("connection").innerText =
                 "Waiting for Java API connection";
@@ -171,7 +172,7 @@
     }
 
     updateDashboard();
-    setInterval(updateDashboard, 2000);
+    setInterval(updateDashboard, 2000);a
 </script>
 
 </body>
