@@ -62,3 +62,5 @@ Open:
   automatically run by Maven.
 - This is a structural integration. Hardware, database connectivity and full runtime
   behavior still need to be tested on the user's computer.
+  ## Live Dashboard
+  [Open Smart Irrigation Dashboard](https://smartagriculture-combined.onrender.com/dashboard)
